@@ -11,18 +11,24 @@
     h2 { margin: 0 0 12px 0; font-size: 1.2rem; color: #38bdf8; }
     input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; box-sizing: border-box; margin-bottom: 10px; }
     button { padding: 10px 16px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-primary { background: #0284c7; color: #fff; width: 100%; }
     .btn-buy { background: #16a34a; color: #fff; }
     .btn-sell { background: #dc2626; color: #fff; }
     .signal-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #334155; }
     .signal-item:last-child { border-bottom: none; }
     .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 6px; background: #334155; }
+    .ip-bar { font-size: 0.85rem; color: #94a3b8; margin-bottom: 12px; display: flex; justify-content: space-between; }
   </style>
 </head>
 <body>
   <div class="container">
-    <!-- Daily Token Update Card -->
+    <!-- IP & Daily Token Card -->
     <div class="card">
+      <div class="ip-bar">
+        <span>🌐 Your Current IP: <strong id="userIp" style="color:#38bdf8;">Checking...</strong></span>
+        <span>(Must be whitelisted in Dhan)</span>
+      </div>
       <h2>🔑 Daily Dhan Access Token</h2>
       <input type="password" id="tokenInput" placeholder="Paste today's Dhan Access Token here...">
       <button class="btn-primary" onclick="updateToken()">Save Token to Sheet</button>
@@ -40,6 +46,12 @@
 
   <script>
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwIAuUJ0dYPiyYI3Njg2nLrr-IYw8AocWOAvkMRuqAva71SK-2sIJpJa0KMssPXG8O4/exec";
+
+    // Current Public IP check (Dhan Static IP verification ke liye)
+    fetch("https://api.ipify.org?format=json")
+      .then(r => r.json())
+      .then(d => document.getElementById("userIp").innerText = d.ip)
+      .catch(() => document.getElementById("userIp").innerText = "Unknown");
 
     async function updateToken() {
       const token = document.getElementById("tokenInput").value.trim();
@@ -59,38 +71,78 @@
       try {
         const res = await fetch(SCRIPT_URL);
         const signals = await res.json();
-
         if (!signals.length) {
           list.innerHTML = "<p style='color:#94a3b8;'>No signals yet.</p>";
           return;
         }
-
         list.innerHTML = signals.map(s => `
           <div class="signal-item">
             <div>
               <strong>${s.symbol}</strong> <span class="badge">${s.action} x ${s.qty}</span><br>
               <small style="color:#94a3b8;">${s.time} | Status: ${s.status}</small>
             </div>
-            <button class="${s.action === 'BUY' ? 'btn-buy' : 'btn-sell'}"
+            <button id="btn-${s.row}" class="${s.action === 'BUY' ? 'btn-buy' : 'btn-sell'}"
               onclick="executeOrder('${s.securityId}', '${s.action}', ${s.qty}, ${s.row})">
               Execute
             </button>
           </div>
         `).join("");
       } catch (err) {
-        list.innerHTML = "<p style='color:#f87171;'>Error loading signals. Check Apps Script deployment permissions.</p>";
+        list.innerHTML = "<p style='color:#f87171;'>Error loading signals.</p>";
       }
     }
 
+    // Seedha browser se https://api.dhan.co/v2/orders par request bhejne ke liye
     async function executeOrder(securityId, action, qty, row) {
       if (!confirm(`Confirm ${action} order for Qty: ${qty}?`)) return;
-      const res = await fetch(SCRIPT_URL, {
-        method: "POST",
-        body: JSON.stringify({ type: "EXECUTE_ORDER", securityId, action, qty, row })
-      });
-      const data = await res.json();
-      alert("Dhan Response: " + JSON.stringify(data.dhanResponse));
-      loadSignals();
+      const btn = document.getElementById(`btn-${row}`);
+      if (btn) { btn.disabled = true; btn.innerText = "Sending..."; }
+
+      try {
+        // 1. Sheet se Client ID aur Token fetch karein
+        const authRes = await fetch(SCRIPT_URL + "?action=getAuth");
+        const auth = await authRes.json();
+
+        if (!auth.clientId || !auth.accessToken) {
+          throw new Error("Client ID ya Access Token Sheet mein missing hai.");
+        }
+
+        // 2. Direct DhanHQ v2 API par order fire karein (Browser ke IP se)
+        const dhanRes = await fetch("https://api.dhan.co/v2/orders", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "access-token": auth.accessToken
+          },
+          body: JSON.stringify({
+            dhanClientId: auth.clientId,
+            transactionType: action,
+            exchangeSegment: "NSE_EQ",
+            productType: "INTRADAY",
+            orderType: "MARKET",
+            validity: "DAY",
+            securityId: String(securityId),
+            quantity: Number(qty)
+          })
+        });
+
+        const data = await dhanRes.json();
+        const statusText = data.orderStatus
+          ? `EXECUTED: ${data.orderStatus} (ID: ${data.orderId || ""})`
+          : `ERROR: ${data.errorMessage || JSON.stringify(data)}`;
+
+        // 3. Apps Script sirf Google Sheet mein log/status save karega
+        await fetch(SCRIPT_URL, {
+          method: "POST",
+          body: JSON.stringify({ type: "UPDATE_STATUS", row, statusText })
+        });
+
+        alert("Dhan Response:\n" + JSON.stringify(data, null, 2));
+        loadSignals();
+      } catch (err) {
+        alert("Order Error: " + err.message);
+        if (btn) { btn.disabled = false; btn.innerText = "Execute"; }
+      }
     }
 
     loadSignals();
