@@ -17,4 +17,6 @@ jobs:
       - name: Install Libraries
         run: pip install jugaad-data pandas requests
       - name: Run Scanner
-        run: python scanner.py
+     env:
+       APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+     run: python scanner.py
