@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Dhan Algo Control Terminal</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 16px; }
+    .container { max-width: 720px; margin: auto; }
+    .card { background: #1e293b; border-radius: 12px; padding: 16px; margin-bottom: 16px; border: 1px solid #334155; }
+    h2 { margin: 0 0 12px 0; font-size: 1.2rem; color: #38bdf8; }
+    input { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: #fff; box-sizing: border-box; margin-bottom: 10px; }
+    button { padding: 10px 16px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; }
+    .btn-primary { background: #0284c7; color: #fff; width: 100%; }
+    .btn-buy { background: #16a34a; color: #fff; }
+    .btn-sell { background: #dc2626; color: #fff; }
+    .signal-item { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #334155; }
+    .signal-item:last-child { border-bottom: none; }
+    .badge { font-size: 0.75rem; padding: 3px 8px; border-radius: 6px; background: #334155; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Daily Token Update Card -->
+    <div class="card">
+      <h2>🔑 Daily Dhan Access Token</h2>
+      <input type="password" id="tokenInput" placeholder="Paste today's Dhan Access Token here...">
+      <button class="btn-primary" onclick="updateToken()">Save Token to Sheet</button>
+    </div>
+
+    <!-- Live Signals Card -->
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h2>📡 Live Scanner Signals</h2>
+        <button onclick="loadSignals()" style="background:#334155; color:#fff; padding:6px 12px;">Refresh</button>
+      </div>
+      <div id="signalsList"><p style="color:#94a3b8;">Loading signals...</p></div>
+    </div>
+  </div>
+
+  <script>
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwIAuUJ0dYPiyYI3Njg2nLrr-IYw8AocWOAvkMRuqAva71SK-2sIJpJa0KMssPXG8O4/exec";
+
+    async function updateToken() {
+      const token = document.getElementById("tokenInput").value.trim();
+      if (!token) return alert("Please enter a token");
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({ type: "UPDATE_TOKEN", token })
+      });
+      const data = await res.json();
+      alert(data.message);
+      document.getElementById("tokenInput").value = "";
+    }
+
+    async function loadSignals() {
+      const list = document.getElementById("signalsList");
+      list.innerHTML = "<p style='color:#94a3b8;'>Fetching latest signals...</p>";
+      try {
+        const res = await fetch(SCRIPT_URL);
+        const signals = await res.json();
+
+        if (!signals.length) {
+          list.innerHTML = "<p style='color:#94a3b8;'>No signals yet.</p>";
+          return;
+        }
+
+        list.innerHTML = signals.map(s => `
+          <div class="signal-item">
+            <div>
+              <strong>${s.symbol}</strong> <span class="badge">${s.action} x ${s.qty}</span><br>
+              <small style="color:#94a3b8;">${s.time} | Status: ${s.status}</small>
+            </div>
+            <button class="${s.action === 'BUY' ? 'btn-buy' : 'btn-sell'}"
+              onclick="executeOrder('${s.securityId}', '${s.action}', ${s.qty}, ${s.row})">
+              Execute
+            </button>
+          </div>
+        `).join("");
+      } catch (err) {
+        list.innerHTML = "<p style='color:#f87171;'>Error loading signals. Check Apps Script deployment permissions.</p>";
+      }
+    }
+
+    async function executeOrder(securityId, action, qty, row) {
+      if (!confirm(`Confirm ${action} order for Qty: ${qty}?`)) return;
+      const res = await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({ type: "EXECUTE_ORDER", securityId, action, qty, row })
+      });
+      const data = await res.json();
+      alert("Dhan Response: " + JSON.stringify(data.dhanResponse));
+      loadSignals();
+    }
+
+    loadSignals();
+  </script>
+</body>
+</html>
