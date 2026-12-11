@@ -23,18 +23,16 @@
 </head>
 <body>
   <div class="container">
-    <!-- IP & Daily Token Card -->
     <div class="card">
       <div class="ip-bar">
-        <span>🌐 Your Current IP: <strong id="userIp" style="color:#38bdf8;">Checking...</strong></span>
-        <span>(Must be whitelisted in Dhan)</span>
+        <span>🌐 Current IP: <strong id="userIp" style="color:#38bdf8;">Checking...</strong></span>
+        <span>(Run local_bridge.py on this network)</span>
       </div>
       <h2>🔑 Daily Dhan Access Token</h2>
       <input type="password" id="tokenInput" placeholder="Paste today's Dhan Access Token here...">
       <button class="btn-primary" onclick="updateToken()">Save Token to Sheet</button>
     </div>
 
-    <!-- Live Signals Card -->
     <div class="card">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         <h2>📡 Live Scanner Signals</h2>
@@ -47,7 +45,6 @@
   <script>
     const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwIAuUJ0dYPiyYI3Njg2nLrr-IYw8AocWOAvkMRuqAva71SK-2sIJpJa0KMssPXG8O4/exec";
 
-    // Current Public IP check (Dhan Static IP verification ke liye)
     fetch("https://api.ipify.org?format=json")
       .then(r => r.json())
       .then(d => document.getElementById("userIp").innerText = d.ip)
@@ -79,10 +76,10 @@
           <div class="signal-item">
             <div>
               <strong>${s.symbol}</strong> <span class="badge">${s.action} x ${s.qty}</span><br>
-              <small style="color:#94a3b8;">${s.time} | Status: ${s.status}</small>
+              <small style="color:#94a3b8;">${s.time} | Status: <strong>${s.status}</strong></small>
             </div>
             <button id="btn-${s.row}" class="${s.action === 'BUY' ? 'btn-buy' : 'btn-sell'}"
-              onclick="executeOrder('${s.securityId}', '${s.action}', ${s.qty}, ${s.row})">
+              onclick="queueOrder(${s.row}, '${s.symbol}', '${s.action}', ${s.qty})">
               Execute
             </button>
           </div>
@@ -92,57 +89,19 @@
       }
     }
 
-    // Seedha browser se https://api.dhan.co/v2/orders par request bhejne ke liye
-    async function executeOrder(securityId, action, qty, row) {
-      if (!confirm(`Confirm ${action} order for Qty: ${qty}?`)) return;
+    async function queueOrder(row, symbol, action, qty) {
+      if (!confirm(`Confirm ${action} ${symbol} (Qty: ${qty})?`)) return;
       const btn = document.getElementById(`btn-${row}`);
-      if (btn) { btn.disabled = true; btn.innerText = "Sending..."; }
+      if (btn) { btn.disabled = true; btn.innerText = "Queuing..."; }
 
-      try {
-        // 1. Sheet se Client ID aur Token fetch karein
-        const authRes = await fetch(SCRIPT_URL + "?action=getAuth");
-        const auth = await authRes.json();
+      await fetch(SCRIPT_URL, {
+        method: "POST",
+        body: JSON.stringify({ type: "QUEUE_ORDER", row })
+      });
 
-        if (!auth.clientId || !auth.accessToken) {
-          throw new Error("Client ID ya Access Token Sheet mein missing hai.");
-        }
-
-        // 2. Direct DhanHQ v2 API par order fire karein (Browser ke IP se)
-        const dhanRes = await fetch("https://api.dhan.co/v2/orders", {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "access-token": auth.accessToken
-          },
-          body: JSON.stringify({
-            dhanClientId: auth.clientId,
-            transactionType: action,
-            exchangeSegment: "NSE_EQ",
-            productType: "INTRADAY",
-            orderType: "MARKET",
-            validity: "DAY",
-            securityId: String(securityId),
-            quantity: Number(qty)
-          })
-        });
-
-        const data = await dhanRes.json();
-        const statusText = data.orderStatus
-          ? `EXECUTED: ${data.orderStatus} (ID: ${data.orderId || ""})`
-          : `ERROR: ${data.errorMessage || JSON.stringify(data)}`;
-
-        // 3. Apps Script sirf Google Sheet mein log/status save karega
-        await fetch(SCRIPT_URL, {
-          method: "POST",
-          body: JSON.stringify({ type: "UPDATE_STATUS", row, statusText })
-        });
-
-        alert("Dhan Response:\n" + JSON.stringify(data, null, 2));
+      setTimeout(() => {
         loadSignals();
-      } catch (err) {
-        alert("Order Error: " + err.message);
-        if (btn) { btn.disabled = false; btn.innerText = "Execute"; }
-      }
+      }, 4000);
     }
 
     loadSignals();
