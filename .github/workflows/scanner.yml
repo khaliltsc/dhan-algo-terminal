@@ -1,22 +1,18 @@
-name: NSE Market Scanner
+name: Auto NSE Scanner
 on:
   schedule:
-    # Market hours (UTC 03:45 to 10:00 = IST 9:15 AM to 3:30 PM, Mon-Fri)
     - cron: '*/15 4-9 * * 1-5'
-  workflow_dispatch: # Manual button se kabhi bhi run karne ke liye
+  workflow_dispatch:
 
 jobs:
-  scan:
+  run-scanner:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Install Libraries
-        run: pip install jugaad-data pandas requests
-      - name: Run Scanner
-     env:
-       APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
-     run: python scanner.py
+      - run: pip install jugaad-data pandas requests
+      - env:
+          APPS_SCRIPT_URL: ${{ secrets.APPS_SCRIPT_URL }}
+        run: python scanner.py
